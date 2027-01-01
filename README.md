@@ -32,6 +32,25 @@ It listens on this computer only. To open it to others, use `--listen 0.0.0.0:80
 `TINYASR_API_KEY` environment variable. There is no TLS. `--help` lists the other options (threads, jobs at the same
 time, models kept in memory, beam width, upload limit).
 
+## Docker
+
+The image holds the server, `ffmpeg` and the models for all languages, and needs no network to run. It is about
+1.9 GB, of which 1.3 GB are the models. There is no published image yet; build it from this folder alone:
+
+```sh
+docker build -t tinyasr-server .
+docker run --rm -p 127.0.0.1:8000:8000 tinyasr-server
+```
+
+If you already have TinyASR beside this folder, add `--build-context tinyasr=../tinyasr` to the build to use it instead
+of downloading it again. It should be at the commit named in the `Dockerfile`.
+
+- Options go at the end: `docker run ... tinyasr-server --threads 8`.
+- `-p 8000:8000` would open the port to your network. Set a key first: `-e TINYASR_API_KEY=...`.
+- The container runs as a non-root user and also works with `--read-only --tmpfs /tmp`.
+- To use fewer languages, mount your own folder with the models you want, `models.json`, `silero_vad.onnx.gz` and
+  `tinylid.bin.gz`: `-v ./my-models:/models:ro`.
+
 This is an independent project, not affiliated with TinyASR, Telegram or OpenAI.
 
 ## Routes
