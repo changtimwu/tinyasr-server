@@ -1,0 +1,27 @@
+[package]
+name = "tinyasr-server"
+version = "0.1.0"
+edition = "2024"
+description = "OpenAI-compatible /v1/audio/transcriptions server for TinyASR"
+
+[dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tinyasr = { path = "../tinyasr" }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# The recognizer is unusably slow unoptimized.
+[profile.dev.package."*"]
+opt-level = 3

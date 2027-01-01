@@ -1,0 +1,73 @@
+# tinyasr-server
+
+An OpenAI-compatible `/v1/audio/transcriptions` server for [TinyASR](https://github.com/dkaraush/tinyasr). It runs offline.
+
+> **CPU only.** TinyASR has no GPU implementation yet, so this server does not use a GPU.
+
+## Run
+
+Needs Rust and `ffmpeg` on the `PATH`. TinyASR's code and models must be in a folder named `tinyasr` beside this one
+(a download of about 1.4 GB, for all languages):
+
+```sh
+git clone --depth 1 https://github.com/dkaraush/tinyasr.git
+git clone https://github.com/changtimwu/tinyasr-server.git
+cd tinyasr-server
+cargo run --release
+```
+
+Tested with TinyASR commit `82df8aa`. Use `--models` to read the models from another folder. Then, with your own file:
+
+```sh
+curl http://127.0.0.1:8000/v1/audio/transcriptions -F file=@talk.mp3 -F model=tinyasr -F language=en
+```
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="unused")
+print(client.audio.transcriptions.create(model="tinyasr", file=open("talk.mp3", "rb")).text)
+```
+
+It listens on this computer only. To open it to others, use `--listen 0.0.0.0:8000` and set a key in the
+`TINYASR_API_KEY` environment variable. There is no TLS. `--help` lists the other options (threads, jobs at the same
+time, models kept in memory, beam width, upload limit).
+
+This is an independent project, not affiliated with TinyASR, Telegram or OpenAI.
+
+## Routes
+
+| Route | |
+|---|---|
+| `POST /v1/audio/transcriptions` | see below |
+| `GET /v1/models`, `GET /v1/models/{id}` | model files, with a `languages` list |
+| `GET /health` | needs no key |
+
+## Request fields
+
+| Field | Behaviour |
+|---|---|
+| `file` | anything ffmpeg reads in a common container: mp3, m4a, mp4, wav, webm, ogg, flac, ... |
+| `model` | `tinyasr` picks the file by language, and so do `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` and `auto`, which clients often hard-code. An id from `/v1/models` uses that file. |
+| `language` | recommended. If missing, it is detected from the first minute. One language per file: mixed speech is not split. |
+| `prompt` | makes rare words and names in it more likely. It is not an instruction and does not set a style. |
+| `response_format` | `json`, `text`, `srt`, `verbose_json`, `vtt` |
+| `timestamp_granularities[]` | `word`, `segment`; only with `verbose_json` |
+| `stream` | sends `transcript.text.delta` events, a sentence or so at a time, then `transcript.text.done` |
+| `temperature`, `chunking_strategy` | accepted, no effect |
+| `include[]`, `diarized_json` | refused: TinyASR has no log probabilities or speaker labels |
+
+## Differences from OpenAI
+
+- `language` in `verbose_json` is a code (`en`), not a name (`english`).
+- In `verbose_json` segments, `tokens`, `temperature`, `avg_logprob`, `compression_ratio` and `no_speech_prob` are
+  fixed placeholders. Do not filter on them.
+- Words keep their punctuation. Japanese has no word timestamps: its "words" are sentences, and where several come
+  at once their times are estimated from their length.
+- No `/v1/audio/translations` and no realtime API.
+
+## Test
+
+```sh
+cargo test --release                      # needs the models and ffmpeg
+cargo test --release -- --include-ignored # also loads every model file
+```
