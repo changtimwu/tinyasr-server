@@ -71,3 +71,7 @@ This is an independent project, not affiliated with TinyASR, Telegram or OpenAI.
 cargo test --release                      # needs the models and ffmpeg
 cargo test --release -- --include-ignored # also loads every model file
 ```
+
+## License
+
+[Apache License 2.0](LICENSE)
