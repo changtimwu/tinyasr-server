@@ -79,6 +79,31 @@ This is an independent project, not affiliated with TinyASR, Telegram or OpenAI.
 | `temperature`, `chunking_strategy` | accepted, no effect |
 | `include[]`, `diarized_json` | refused: TinyASR has no log probabilities or speaker labels |
 
+## Several requests at once
+
+By default one transcription runs at a time and further requests wait their turn. `--jobs` sets how many run at once,
+and `--threads` how many CPU threads each one uses.
+
+Eight requests sent together, each with the same English recording of 2 min 13 s, on an M1 Max (8 performance cores,
+single runs, not in Docker):
+
+| Options | One request alone | All eight done | Memory afterwards |
+|---|---|---|---|
+| `--jobs 1 --threads 4` (default) | 2.9 s | 23.4 s | 224 MB |
+| `--jobs 4 --threads 4` | 2.9 s | 11.0 s | 345 MB |
+| `--jobs 4 --threads 1` | 6.2 s | 13.4 s | 437 MB |
+| `--jobs 8 --threads 1` | 6.5 s | 7.9 s | 715 MB |
+
+- For a few users at once, try `--jobs 4 --threads 4`: a single request stays as fast, and a burst is done sooner.
+- For many files, try one job per performance core with `--threads 1`: the most work done overall, but each file takes longer.
+- Jobs that use the same model file share one copy of it. If requests use more than two model files, raise
+  `--max-loaded`, or models are loaded again and again.
+
+Limits:
+
+- The queue has no maximum length, and a waiting client may time out. If a client disconnects, its job is cancelled.
+- Each request is a complete file. `stream` sends the text as it is recognized; live audio input is not supported.
+
 ## Differences from OpenAI
 
 - `language` in `verbose_json` is a code (`en`), not a name (`english`).
