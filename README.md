@@ -126,6 +126,52 @@ wait
   language can be missing or wrong, with no error: in a test, Chinese followed by Korean, sent as `ko`, returned only
   the Korean.
 
+## Model file format
+
+TinyASR's speech models are `.tzf.gz` files: TinyASR's own TZF format, compressed with gzip. TinyASR publishes no
+specification, so this is read from its loader (`src/model.rs`, commit `82df8aa`) and checked by parsing all 38 files.
+
+A file holds everything for one group of languages: settings, writing rules, weights and vocabulary. It has 60 to 75
+million weights and takes 30 to 40 MB, or 35 to 50 MB unpacked. In order, with all numbers little-endian:
+
+| Part | Contents |
+|---|---|
+| Magic | 4 bytes, `TZF1` to `TZF7`. The published files use `TZF3` to `TZF7`. |
+| Settings | a `u32` count, then a name and an `i32` for each: layer counts and sizes, number of languages, ... |
+| Text settings | a `u32` count, then a name and a string for each: language codes, full stop, quotes, ... (from `TZF3`) |
+| Tensors | a `u32` count, then a name, type, shape and data for each: 570 to 805 per file |
+| Vocabulary | a `u32` count, then a string for each text piece: 1,056 to 14,368 per file |
+
+Names and strings are a `u16` length and UTF-8 text. There is no index or checksum.
+
+A tensor's name is followed by:
+
+1. `u8` type (0 = `f32`, 1 = integer), `u8` number of dimensions, and a `u32` for each dimension.
+2. For integers only: `u8` bits (4 or 8), `u32` group size, `u8` scale type (0 = `f32`, 1 = `f16`).
+3. Padding to a multiple of 4 bytes, then the values.
+4. For integers only: padding again, then one scale for each group.
+
+A weight is its integer times the scale of its group; there is no zero point. Groups run along a row, and rows are
+padded to whole groups. 4-bit values are stored plus 8, two to a byte, low half first.
+
+| Stored as | Share of the weights | Used for |
+|---|---|---|
+| 4-bit, a 16-bit scale for every 64 (4.25 bits per weight) | 75–94% | most of the encoder |
+| 8-bit, a scale for every row or every 64 | 4–24% | mainly the input layers, decoder and joiner |
+| `f32` | 0.3–2.3% | biases and other small tensors |
+
+- **Two architectures:** 26 files have the setting `arch` = 1 and are Zapformer; the other 12 do not have it and are
+  Zipformer2.
+- **Vocabulary:** 32 shared pieces, mostly punctuation, then a block of equal size for each language. Large alphabets
+  make larger files: Chinese has 14,368 pieces, and most of its extra size is there.
+- **Versions:** each number adds something an older library would ignore or get wrong, so it refuses the file instead.
+  This number is not the `version` in `models.json`, which is the oldest library version that may use the file.
+- **Making your own:** the loader mentions export scripts (`export_tzf.py`, `export_tzf2.py`), but they are not in
+  TinyASR's repository.
+
+The server also uses two files in other formats: `silero_vad.onnx.gz` finds the speech (ONNX), and `tinylid.bin.gz`
+detects the language (its own format, starting with `TLID`, also mostly 4-bit).
+
 ## Differences from OpenAI
 
 - `language` in `verbose_json` is a code (`en`), not a name (`english`).
