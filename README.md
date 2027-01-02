@@ -48,6 +48,8 @@ of downloading it again. It should be at the commit named in the `Dockerfile`.
 - Options go at the end: `docker run ... tinyasr-server --threads 8`.
 - `-p 8000:8000` would open the port to your network. Set a key first: `-e TINYASR_API_KEY=...`.
 - The container runs as a non-root user and also works with `--read-only --tmpfs /tmp`.
+- Memory: about 15 MB idle and 450 MB at peak in a test that ran all the models one after another on short clips, with
+  the default of two kept loaded. `--max-loaded 1` lowers the peak to about 380 MB, and 4 raises it to about 600 MB.
 - To use fewer languages, mount your own folder with the models you want, `models.json`, `silero_vad.onnx.gz` and
   `tinylid.bin.gz`: `-v ./my-models:/models:ro`.
 
