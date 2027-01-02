@@ -104,6 +104,28 @@ Limits:
 - The queue has no maximum length, and a waiting client may time out. If a client disconnects, its job is cancelled.
 - Each request is a complete file. `stream` sends the text as it is recognized; live audio input is not supported.
 
+## Several languages at once
+
+One server handles all the languages. Each request names its own, so a Chinese and a Korean recording can be sent to
+the same server together. Start it with `--jobs 2` or more, or the second one waits for the first:
+
+```sh
+curl http://127.0.0.1:8000/v1/audio/transcriptions -F file=@a.mp3 -F model=tinyasr -F language=zh-Hant &
+curl http://127.0.0.1:8000/v1/audio/transcriptions -F file=@b.mp3 -F model=tinyasr -F language=ko &
+wait
+```
+
+- Codes: `curl http://127.0.0.1:8000/v1/models` lists them, by model file. A region works too: `zh-TW` gives
+  `zh-Hant`, `en-US` gives `en`.
+- Chinese: `zh-Hant` writes traditional characters and `zh-Hans` simplified ones. `zh` and detected Chinese come out
+  simplified, so send `zh-Hant` if you want traditional. Cantonese is `yue`.
+- Set `--max-loaded` to the number of model files in regular use (default 2), if memory allows. Languages in the same
+  file, such as English, Russian and Ukrainian, count once. Loading a file again adds about 0.2 s to a request.
+- Send `language` when you know it. Detection picks one language for the whole file, from its first minute.
+- Split recordings that switch language, and send each part with its own `language`. Otherwise speech in the other
+  language can be missing or wrong, with no error: in a test, Chinese followed by Korean, sent as `ko`, returned only
+  the Korean.
+
 ## Differences from OpenAI
 
 - `language` in `verbose_json` is a code (`en`), not a name (`english`).
