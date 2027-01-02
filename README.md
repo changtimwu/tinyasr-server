@@ -128,8 +128,8 @@ wait
 
 ## Model file format
 
-TinyASR's speech models are `.tzf.gz` files: TinyASR's own TZF format, compressed with gzip. TinyASR publishes no
-specification, so this is read from its loader (`src/model.rs`, commit `82df8aa`) and checked by parsing all 38 files.
+TinyASR's speech models are `.tzf.gz` files: TinyASR's own TZF format, compressed with gzip. This
+description is read from its loader (`src/model.rs`, commit `82df8aa`) and checked by parsing all 38 files.
 
 A file holds everything for one group of languages: settings, writing rules, weights and vocabulary. It has 60 to 75
 million weights and takes 30 to 40 MB, or 35 to 50 MB unpacked. In order, with all numbers little-endian:
@@ -166,8 +166,9 @@ padded to whole groups. 4-bit values are stored plus 8, two to a byte, low half 
   make larger files: Chinese has 14,368 pieces, and most of its extra size is there.
 - **Versions:** each number adds something an older library would ignore or get wrong, so it refuses the file instead.
   This number is not the `version` in `models.json`, which is the oldest library version that may use the file.
-- **Making your own:** the loader mentions export scripts (`export_tzf.py`, `export_tzf2.py`), but they are not in
-  TinyASR's repository.
+- **Making your own:** TinyASR's Hugging Face page, not its GitHub repository, has
+  [training and export scripts](https://huggingface.co/TelegramMessenger/TinyASR/blob/main/train/README.md) and
+  [float32 checkpoints](https://huggingface.co/TelegramMessenger/TinyASR/blob/main/checkpoints/README.md) of the models.
 
 The server also uses two files in other formats: `silero_vad.onnx.gz` finds the speech (ONNX), and `tinylid.bin.gz`
 detects the language (its own format, starting with `TLID`, also mostly 4-bit).
