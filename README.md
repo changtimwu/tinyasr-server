@@ -34,13 +34,15 @@ time, models kept in memory, beam width, upload limit).
 
 ## Docker
 
-The image holds the server, `ffmpeg` and the models for all languages, and needs no network to run. It is about
-1.9 GB, of which 1.3 GB are the models. There is no published image yet; build it from this folder alone:
-
 ```sh
-docker build -t tinyasr-server .
-docker run --rm -p 127.0.0.1:8000:8000 tinyasr-server
+docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/changtimwu/tinyasr-server
 ```
+
+The image holds the server, `ffmpeg` and the models for all languages, and needs no network to run. It is about
+1.9 GB, of which 1.3 GB are the models, for `linux/amd64` and `linux/arm64`. Each
+[release](https://github.com/changtimwu/tinyasr-server/releases) names its image version, such as `:0.1.0`.
+
+To build it yourself, from this folder alone: `docker build -t tinyasr-server .`
 
 If you already have TinyASR beside this folder, add `--build-context tinyasr=../tinyasr` to the build to use it instead
 of downloading it again. It should be at the commit named in the `Dockerfile`.
@@ -91,7 +93,19 @@ This is an independent project, not affiliated with TinyASR, Telegram or OpenAI.
 ```sh
 cargo test --release                      # needs the models and ffmpeg
 cargo test --release -- --include-ignored # also loads every model file
+tests/image.sh tinyasr-server             # checks a container image; needs docker and jq
 ```
+
+## Release
+
+Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge both to `main`. Then tag that commit:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The [workflow](.github/workflows/release.yml) builds the image on both platforms, tests it, publishes it, and creates the
+GitHub release last. New models or a new base image also need a new version.
 
 ## License
 

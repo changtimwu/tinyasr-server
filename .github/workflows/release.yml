@@ -1,0 +1,151 @@
+# A tag like v0.1.0 publishes the image and then a GitHub release.
+# Started by hand, it builds and tests the image but publishes no version.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_REF_TYPE" = tag ] || exit 0
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has version $version"; exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::error::$GITHUB_REF_NAME is already released"; exit 1
+          fi
+
+  test:
+    uses: ./.github/workflows/test.yml
+
+  image:
+    needs: [version, test]
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    outputs: # one name per platform, as the jobs would overwrite a shared one
+      amd64: ${{ steps.push.outputs.amd64 }}
+      arm64: ${{ steps.push.outputs.arm64 }}
+      weights-amd64: ${{ steps.push.outputs.weights-amd64 }}
+      weights-arm64: ${{ steps.push.outputs.weights-arm64 }}
+      size-amd64: ${{ steps.push.outputs.size-amd64 }}
+      size-arm64: ${{ steps.push.outputs.size-arm64 }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.version.outputs.version }}
+      # Any fixed time. File times are set to it, and BuildKit's version is fixed, so that the layer with the
+      # weights stays the same from build to build and users download it only once.
+      SOURCE_DATE_EPOCH: 1798798380
+      BUILDKIT: moby/buildkit:v0.35.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push, without a tag
+        id: push
+        run: |
+          docker buildx create --use --driver-opt "image=$BUILDKIT"
+          docker buildx build --build-arg "VERSION=$VERSION" --metadata-file meta.json \
+            --output "type=image,name=$IMAGE,push=true,push-by-digest=true,name-canonical=true,rewrite-timestamp=true" .
+          digest=$(jq -r '."containerimage.digest"' meta.json)
+          manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$digest" |
+            jq -r --arg a "$ARCH" '.manifests[] | select(.platform.architecture == $a) | .digest')
+          docker buildx imagetools inspect --raw "$IMAGE@$manifest" > manifest.json
+          jq '.layers[] | {size, digest}' -c manifest.json
+          {
+            echo "$ARCH=$digest"
+            echo "weights-$ARCH=$(jq -r '.layers | max_by(.size).digest' manifest.json)"
+            echo "size-$ARCH=$(jq -r '[.layers[].size] | add / 1e7 | round / 100' manifest.json)"
+          } | tee -a "$GITHUB_OUTPUT"
+      - name: Test the pushed image
+        env:
+          DIGEST: ${{ steps.push.outputs[matrix.arch] }}
+        run: |
+          docker pull -q "$IMAGE@$DIGEST"
+          tests/image.sh "$IMAGE@$DIGEST"
+
+  publish:
+    needs: [version, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      AMD64: ${{ needs.image.outputs.amd64 }}
+      ARM64: ${{ needs.image.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that two separate builds gave the same weights layer
+        env:
+          A: ${{ needs.image.outputs.weights-amd64 }}
+          B: ${{ needs.image.outputs.weights-arm64 }}
+        run: |
+          echo "amd64 $A"; echo "arm64 $B"
+          [ -n "$A" ] && [ "$A" = "$B" ]
+      - name: Tag the image
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=$(sed -n 's/.*image.description="\(.*\)".*/\1/p' Dockerfile)" \
+            "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+      - name: Create the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIZE_AMD64: ${{ needs.image.outputs.size-amd64 }}
+          SIZE_ARM64: ${{ needs.image.outputs.size-arm64 }}
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          commit=$(sed -n 's/^ARG TINYASR_COMMIT=//p' Dockerfile)
+          cat > notes.md <<EOF
+          \`\`\`sh
+          docker run --rm -p 127.0.0.1:8000:8000 $IMAGE:$VERSION
+          \`\`\`
+
+          | | |
+          |---|---|
+          | Digest | \`$digest\` |
+          | Platforms and download size | \`linux/amd64\` $SIZE_AMD64 GB, \`linux/arm64\` $SIZE_ARM64 GB |
+          | TinyASR code and models | [\`${commit:0:7}\`](https://github.com/dkaraush/tinyasr/tree/$commit) |
+          EOF
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
