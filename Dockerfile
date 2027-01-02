@@ -21,10 +21,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && find . -maxdepth 2 \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) -type f -exec cp --parents {} /licenses/ \;
 
 FROM debian:trixie-slim
-# The logs and the ldconfig cache hold times, which would make this layer differ from build to build.
+# The logs and the ldconfig and font caches hold times, which would make this layer differ from build to build.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ffmpeg \
-    && rm -rf /var/lib/apt/lists/* /var/log/* /var/cache/ldconfig/aux-cache
+    && rm -rf /var/lib/apt/lists/* /var/log/* /var/cache/ldconfig/aux-cache /var/cache/fontconfig/*
 # Before anything that changes with the server, so that an update does not pull the weights again.
 # Left out: a model that models.json does not list, and the paragraph splitter; the server uses neither.
 COPY --from=tinyasr --exclude=en-fa.tzf.gz --exclude=tinypar.tpar.gz /models /models
