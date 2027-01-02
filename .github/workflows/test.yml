@@ -1,0 +1,30 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tinyasr-server
+          persist-credentials: false
+      - name: Get TinyASR, with only the models the tests use
+        run: |
+          commit=$(sed -n 's/^ARG TINYASR_COMMIT=//p' tinyasr-server/Dockerfile)
+          git clone -q --filter=blob:none --no-checkout https://github.com/dkaraush/tinyasr.git
+          cd tinyasr
+          git sparse-checkout set --no-cone /Cargo.toml /models.json /src/ /models/silero_vad.onnx.gz \
+            /models/tinylid.bin.gz /models/en-ru-uk.tzf.gz /models/ja.tzf.gz /models/zh.tzf.gz /models/nl-sv-no-da-is-af.tzf.gz
+          git checkout -q "$commit"
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
+      - run: cargo test --release --locked
+        working-directory: tinyasr-server
